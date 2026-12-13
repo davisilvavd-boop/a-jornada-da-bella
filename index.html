@@ -496,7 +496,12 @@
             player.y = platform.y - player.h; player.vy = 0; player.grounded = true;
           }
         }
-        if (stageIndex !== 5) camera = Math.min(Math.max(0, player.x - width * 0.35), Math.max(0, worldEnd - width));
+        if (stageIndex !== 5) {
+          const maxCamera = Math.max(0, worldEnd - width);
+          const cameraTarget = Math.max(0, Math.min(maxCamera, player.x + player.w / 2 - width * 0.42));
+          camera += (cameraTarget - camera) * 0.28;
+          if (Math.abs(cameraTarget - camera) < 0.5) camera = cameraTarget;
+        }
       }
       ctx.save(); ctx.translate(-camera, 0);
       for (const platform of platforms) {
@@ -528,8 +533,9 @@
           ctx.fillStyle = "#fde68a"; ctx.font = "bold 13px sans-serif"; ctx.fillText("BORELLI 🍦", goal.x + 72, ground - 95);
         }
         drawBella(goal.x, goal.y);
-        if (!paused && player.x < goal.x + goal.w && player.x + player.w > goal.x &&
-            player.y < goal.y + goal.h && player.y + player.h > goal.y) {
+        const horizontalReach = player.x < goal.x + goal.w + 16 && player.x + player.w > goal.x - 16;
+        const verticalDistance = Math.max(0, goal.y - (player.y + player.h), player.y - (goal.y + goal.h));
+        if (!paused && horizontalReach && verticalDistance < 150) {
           burst(goal.x + 17, goal.y + 15, "#f43f5e", 24); sound(587, 0.3, "triangle");
           if (stageIndex === 0) showStory("Em frente ao Objetivo 💋", "Estávamos esperando para ir ao trabalho quando você me pegou totalmente de surpresa e me deu o nosso primeiro beijo. Ali eu já sabia que você mudaria a minha vida!", false, () => loadStage(1));
           else if (stageIndex === 1) showStory("A Flor Amarela 🌻", "Você ilumina qualquer dia cinza. Até nos momentos mais simples, ver o seu sorriso é a minha parte favorita do dia.", false, () => loadStage(2));
