@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f172a">
+  <title>A Jornada da Bella ❤️</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; }
+    body {
+      overflow: hidden;
+      background: #0f172a;
+      color: white;
+      font-family: system-ui, sans-serif;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+    #ui {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+      pointer-events: none;
+    }
+    .hud, .controls, .group { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .pill {
+      padding: 7px 12px;
+      border: 1px solid #ffffff40;
+      border-radius: 20px;
+      background: #0f172acc;
+      color: white;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    #mute { pointer-events: auto; cursor: pointer; }
+    .controls { align-items: flex-end; padding-bottom: 4px; }
+    .group { gap: 10px; pointer-events: auto; }
+    .button {
+      width: 62px;
+      height: 62px;
+      display: grid;
+      place-items: center;
+      border: 2px solid #ffffff99;
+      border-radius: 50%;
+      background: #ffffff40;
+      color: white;
+      font-size: 22px;
+      touch-action: none;
+      cursor: pointer;
+    }
+    .button:active { background: #ffffff80; transform: scale(.94); }
+    .love { background: #f43f5eaa; border-color: #fda4af; }
+    .modal {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      display: grid;
+      place-items: center;
+      padding: 18px;
+      background: #0a0f1ee8;
+    }
+    .hidden { display: none; }
+    .card {
+      width: min(440px, 100%);
+      padding: 24px;
+      border: 3px solid #fda4af;
+      border-radius: 22px;
+      background: #fff1f2;
+      color: #4c0519;
+      text-align: center;
+    }
+    .card h1, .card h2 { margin: 0 0 10px; color: #be123c; }
+    .card p { margin: 0 0 18px; font-size: 15px; line-height: 1.55; white-space: pre-line; }
+    .letter { border-color: #fcd34d; background: #fffbeb; text-align: left; }
+    .letter h2 { color: #b45309; text-align: center; }
+    .letter p { font-style: italic; }
+    .start {
+      padding: 13px 26px;
+      border: 0;
+      border-radius: 28px;
+      background: #e11d48;
+      color: white;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="ui">
+    <div class="hud">
+      <div class="pill" id="stage">A Jornada da Bella ❤️</div>
+      <div class="pill" id="health">❤️❤️❤️</div>
+      <button class="pill" id="mute" type="button">🔊 Som</button>
+    </div>
+    <div class="controls">
+      <div class="group">
+        <button class="button" id="left" type="button" aria-label="Andar para a esquerda">◀</button>
+        <button class="button" id="right" type="button" aria-label="Andar para a direita">▶</button>
+      </div>
+      <div class="group">
+        <button class="button love" id="love" type="button" aria-label="Lançar amor">💖</button>
+        <button class="button" id="jump" type="button" aria-label="Pular">▲</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal" id="intro">
+    <section class="card">
+      <h1>A Jornada da Bella ❤️</h1>
+      <p>Fiz esse joguinho especialmente para você reviver nossos momentos mais especiais e mostrar o quanto eu te amo.<br><br>Use <b>◀ ▶</b> para andar, <b>▲</b> para pular e <b>💖</b> para lançar amor!</p>
+      <button class="start" id="begin" type="button">Começar Nossa História ✨</button>
+    </section>
+  </div>
+  <div class="modal hidden" id="story">
+    <section class="card" id="storyCard">
+      <h2 id="storyTitle"></h2>
+      <p id="storyText"></p>
+      <button class="start" id="continue" type="button">Continuar ❤️</button>
+    </section>
+  </div>
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const stageNames = [
+      "Fase 1: O Primeiro Beijo", "Fase 2: A Flor Amarela",
+      "Fase 3: Reino Medieval", "Fase 4: Passeio de Bike",
+      "Fase 5: Borelli no Lago", "Fase 6: Superando Nossas Brigas",
+      "Nosso Futuro Juntos ❤️"
+    ];
+    const keys = { left: false, right: false, jump: false };
+    const player = { x: 80, y: 0, vx: 0, vy: 0, w: 34, h: 54, grounded: false, face: 1, flower: false, invulnerable: 0 };
+    const notes = [261.6, 329.6, 392, 493.9, 523.3, 493.9, 392, 329.6, 293.7, 349.2, 440, 523.3];
+    let width = 0, height = 0, ground = 0, camera = 0, stageIndex = 0, lives = 3;
+    let paused = true, muted = false, audio = null, musicTimer = null, noteIndex = 0, tick = 0;
+    let goal = { x: 1400, y: 0, w: 34, h: 56 }, platforms = [], enemies = [], collectibles = [];
+    let shots = [], particles = [], boss = null, bikeProgress = 0;
+
+    function resize() {
+      const oldGround = ground;
+      const oldHeight = height;
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width;
+      canvas.height = height;
+      ground = height - 110;
+      const shift = oldHeight ? ground - oldGround : 0;
+      if (shift) {
+        player.y += shift;
+        goal.y += shift;
+        platforms.forEach(item => item.y += shift);
+        enemies.forEach(item => item.y += shift);
+        collectibles.forEach(item => item.y += shift);
+        shots.forEach(item => item.y += shift);
+        particles.forEach(item => item.y += shift);
+        if (boss) boss.y += shift;
+      }
+      if (boss) boss.x = Math.max(20, width - 150);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    function sound(frequency, duration, type = "sine", volume = 0.08) {
+      if (muted || !audio) return;
+      try {
+        const oscillator = audio.createOscillator();
+        const gain = audio.createGain();
+        oscillator.type = type;
+        oscillator.frequency.value = frequency;
+        gain.gain.setValueAtTime(volume, audio.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + duration);
+        oscillator.connect(gain);
+        gain.connect(audio.destination);
+        oscillator.start();
+        oscillator.stop(audio.currentTime + duration);
+      } catch (error) {
+        console.warn("Não foi possível reproduzir o som.", error);
+      }
+    }
+    function startAudio() {
+      try {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+        if (!audio) audio = new AudioContext();
+        if (audio.state === "suspended") audio.resume();
+        if (!musicTimer) musicTimer = window.setInterval(() => {
+          if (!muted && audio && !paused) sound(notes[noteIndex++ % notes.length], 0.45, "sine", 0.04);
+        }, 520);
+      } catch (error) {
+        console.warn("Áudio indisponível neste navegador.", error);
+      }
+    }
+    document.getElementById("mute").addEventListener("click", event => {
+      muted = !muted;
+      event.currentTarget.textContent = muted ? "🔇 Mudo" : "🔊 Som";
+    });
+
+    function bindHold(id, key) {
+      const button = document.getElementById(id);
+      button.addEventListener("pointerdown", event => {
+        event.preventDefault();
+        startAudio();
+        keys[key] = true;
+        button.setPointerCapture(event.pointerId);
+      });
+      for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+        button.addEventListener(name, () => { keys[key] = false; });
+      }
+    }
+    bindHold("left", "left");
+    bindHold("right", "right");
+    bindHold("jump", "jump");
+    document.getElementById("love").addEventListener("pointerdown", event => {
+      event.preventDefault();
+      startAudio();
+      shoot();
+    });
+    document.addEventListener("keydown", event => {
+      const key = event.key.toLowerCase();
+      if (["arrowleft", "arrowright", "arrowup", " ", "a", "d", "w"].includes(key)) event.preventDefault();
+      if (key === "arrowleft" || key === "a") keys.left = true;
+      if (key === "arrowright" || key === "d") keys.right = true;
+      if (key === "arrowup" || key === "w" || key === " ") keys.jump = true;
+      if (key === "f" || key === "enter") shoot();
+    });
+    document.addEventListener("keyup", event => {
+      const key = event.key.toLowerCase();
+      if (key === "arrowleft" || key === "a") keys.left = false;
+      if (key === "arrowright" || key === "d") keys.right = false;
+      if (key === "arrowup" || key === "w" || key === " ") keys.jump = false;
+    });
+    window.addEventListener("blur", () => {
+      keys.left = keys.right = keys.jump = false;
+    });
+
+    function burst(x, y, color, count = 12) {
+      for (let i = 0; i < count; i++) {
+        particles.push({ x, y, vx: (Math.random() - 0.5) * 5, vy: (Math.random() - 1.2) * 5, life: 40 + Math.random() * 20, color, size: 3 + Math.random() * 3 });
+      }
+    }
+    function shoot() {
+      if (paused || stageIndex === 3 || stageIndex === 6) return;
+      sound(660, 0.15, "triangle");
+      let vy = 0;
+      if (boss && boss.hp > 0) vy = ((boss.y + 45) - (player.y + 20)) / Math.max(Math.abs((boss.x + 50) - player.x), 1) * 7;
+      shots.push({ x: player.x + 17, y: player.y + 22, vx: player.face * 8.5, vy, friendly: true, life: 90 });
+    }
+    function loadStage(index) {
+      stageIndex = index;
+      document.getElementById("stage").textContent = stageNames[index];
+      player.x = 80;
+      player.y = ground - player.h;
+      player.vx = player.vy = 0;
+      player.grounded = false;
+      shots = [];
+      enemies = [];
+      collectibles = [];
+      platforms = [];
+      boss = null;
+      camera = 0;
+      if (index === 0) {
+        goal.x = 1350; goal.y = ground - goal.h;
+        platforms.push({ x: 350, y: ground - 75, w: 140, h: 18 }, { x: 750, y: ground - 95, w: 150, h: 18 });
+        enemies.push({ x: 560, y: ground - 36, w: 36, h: 36, min: 480, max: 700, vx: 1.6, hp: 1 }, { x: 1020, y: ground - 36, w: 36, h: 36, min: 920, max: 1180, vx: -1.8, hp: 1 });
+      } else if (index === 1) {
+        goal.x = 1450; goal.y = ground - goal.h;
+        platforms.push({ x: 320, y: ground - 80, w: 130, h: 18 }, { x: 640, y: ground - 125, w: 140, h: 18 }, { x: 980, y: ground - 85, w: 150, h: 18 });
+        collectibles.push({ x: 695, y: ground - 165, text: "🌻", collected: false });
+        enemies.push({ x: 520, y: ground - 36, w: 36, h: 36, min: 420, max: 620, vx: 1.8, hp: 1 }, { x: 1120, y: ground - 36, w: 36, h: 36, min: 1000, max: 1280, vx: -2, hp: 1 });
+      } else if (index === 2) {
+        goal.x = 1650; goal.y = ground - goal.h;
+        platforms.push({ x: 300, y: ground - 85, w: 140, h: 18 }, { x: 560, y: ground - 140, w: 140, h: 18 }, { x: 850, y: ground - 95, w: 160, h: 18 }, { x: 1150, y: ground - 135, w: 150, h: 18 });
+        collectibles.push({ x: 615, y: ground - 180, text: "💎", collected: false }, { x: 1210, y: ground - 175, text: "💎", collected: false });
+        enemies.push({ x: 480, y: ground - 38, w: 38, h: 38, min: 380, max: 650, vx: 2, hp: 2 }, { x: 950, y: ground - 38, w: 38, h: 38, min: 820, max: 1100, vx: -2.2, hp: 2 }, { x: 1380, y: ground - 38, w: 38, h: 38, min: 1280, max: 1520, vx: 2.2, hp: 2 });
+      } else if (index === 3) {
+        bikeProgress = 0;
+      } else if (index === 4) {
+        goal.x = 1550; goal.y = ground - goal.h;
+        platforms.push({ x: 340, y: ground - 85, w: 140, h: 18 }, { x: 680, y: ground - 120, w: 150, h: 18 }, { x: 1040, y: ground - 90, w: 150, h: 18 });
+        collectibles.push({ x: 395, y: ground - 125, text: "🍦", collected: false }, { x: 740, y: ground - 160, text: "🍦", collected: false });
+        enemies.push({ x: 550, y: ground - 36, w: 36, h: 36, min: 460, max: 680, vx: 2, hp: 1 }, { x: 1180, y: ground - 36, w: 36, h: 36, min: 1040, max: 1360, vx: -2.2, hp: 2 });
+      } else if (index === 5) {
+        player.x = 80;
+        boss = { x: Math.max(20, width - 150), y: ground - 130, w: 100, h: 95, hp: 16, maxHp: 16, tick: 0 };
+      }
+    }
+    function showStory(title, text, isLetter, next) {
+      paused = true;
+      keys.left = keys.right = keys.jump = false;
+      const modal = document.getElementById("story");
+      const card = document.getElementById("storyCard");
+      card.className = isLetter ? "card letter" : "card";
+      document.getElementById("storyTitle").textContent = title;
+      document.getElementById("storyText").textContent = text;
+      modal.classList.remove("hidden");
+      document.getElementById("continue").onclick = () => {
+        modal.classList.add("hidden");
+        paused = false;
+        if (next) next();
+      };
+    }
+    function damage() {
+      if (player.invulnerable > 0) return;
+      lives--;
+      player.invulnerable = 75;
+      sound(180, 0.25, "sawtooth", 0.1);
+      burst(player.x + 17, player.y + 25, "#f43f5e", 16);
+      document.getElementById("health").textContent = "❤️".repeat(Math.max(0, lives)) + "🖤".repeat(Math.max(0, 3 - lives));
+      if (lives <= 0) {
+        lives = 3;
+        document.getElementById("health").textContent = "❤️❤️❤️";
+        loadStage(stageIndex);
+      }
+    }
+    function drawPlayer(x, y, face = player.face, flower = player.flower) {
+      ctx.save();
+      ctx.translate(x + 17, y);
+      if (player.invulnerable > 0 && Math.floor(player.invulnerable / 5) % 2 === 0) ctx.globalAlpha = 0.45;
+      ctx.scale(face, 1);
+      ctx.fillStyle = "#3e2215"; ctx.fillRect(-13, 4, 22, 34);
+      ctx.fillStyle = "#1e3a8a"; ctx.fillRect(-9, 36, 7, 18); ctx.fillRect(2, 36, 7, 18);
+      ctx.fillStyle = "#4a2c2a"; ctx.fillRect(-11, 20, 22, 18);
+      ctx.fillStyle = "#f5cba7"; ctx.beginPath(); ctx.arc(0, 12, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#3e2215"; ctx.beginPath(); ctx.arc(-2, 10, 10, Math.PI, 5.8); ctx.fill();
+      ctx.fillStyle = "#1f2937"; ctx.beginPath(); ctx.arc(4, 12, 1.6, 0, Math.PI * 2); ctx.fill();
+      if (flower) { ctx.fillStyle = "#facc15"; ctx.beginPath(); ctx.arc(-6, 5, 5, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+    }
+    function drawBella(x, y, face = -1) {
+      ctx.save(); ctx.translate(x + 17, y); ctx.scale(face, 1);
+      ctx.fillStyle = "#0f172a"; ctx.fillRect(-9, 38, 7, 18); ctx.fillRect(2, 38, 7, 18);
+      ctx.fillStyle = "#172554"; ctx.fillRect(-12, 20, 24, 20);
+      ctx.fillStyle = "#f8d5b8"; ctx.beginPath(); ctx.arc(0, 12, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#facc15"; ctx.beginPath(); ctx.moveTo(-11, 11); ctx.quadraticCurveTo(-10, 0, 0, 0); ctx.quadraticCurveTo(11, 0, 11, 11); ctx.lineTo(7, 8); ctx.lineTo(1, 10); ctx.lineTo(-5, 8); ctx.fill();
+      ctx.fillStyle = "#1e293b"; ctx.beginPath(); ctx.arc(4, 12, 1.6, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    }
+    function drawBikeScene() {
+      if (!paused) bikeProgress = Math.min(1, bikeProgress + 0.0022);
+      const gradient = ctx.createLinearGradient(0, 0, 0, ground);
+      const evening = bikeProgress < 0.5;
+      gradient.addColorStop(0, evening ? "#7c2d12" : "#020617");
+      gradient.addColorStop(0.5, evening ? "#ea580c" : "#1e1b4b");
+      gradient.addColorStop(1, evening ? "#fde047" : "#312e81");
+      ctx.fillStyle = gradient; ctx.fillRect(0, 0, width, height);
+      if (!evening) { ctx.fillStyle = "#fff"; for (let i = 0; i < 30; i++) ctx.fillRect((i * 97) % width, (i * 53) % Math.max(1, ground - 60), 2, 2); }
+      ctx.fillStyle = "#1e293b"; ctx.fillRect(0, ground, width, height - ground);
+      for (let i = 0; i < 5; i++) {
+        const px = width - ((tick * 2.2 + i * 260) % (width + 260));
+        ctx.fillStyle = "#475569"; ctx.fillRect(px, ground - 150, 6, 150);
+        ctx.fillStyle = "#fef08a"; ctx.beginPath(); ctx.arc(px + 3, ground - 150, 6, 0, Math.PI * 2); ctx.fill();
+      }
+      const bx = width * 0.22 + bikeProgress * width * 0.48, by = ground - 26;
+      ctx.strokeStyle = "#f43f5e"; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.arc(bx - 24, by + 10, 16, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(bx + 24, by + 10, 16, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx - 24, by + 10); ctx.lineTo(bx, by - 12); ctx.lineTo(bx + 24, by + 10); ctx.stroke();
+      drawPlayer(bx - 26, by - 52, 1); drawBella(bx - 6, by - 54, 1);
+      ctx.fillStyle = "#0f172ac9"; ctx.fillRect(width / 2 - Math.min(310, width * 0.45), 70, Math.min(620, width * 0.9), 115);
+      ctx.fillStyle = "#fff1f2"; ctx.font = "italic 13px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("“Voltando juntos a pé, fiz o convite para dividirmos a mesma bike.", width / 2, 102);
+      ctx.fillText("Você aceitou, e aquele passeio simples virou um dos momentos", width / 2, 126);
+      ctx.fillText("mais românticos da minha vida, onde o tempo parou pra gente.” ❤️", width / 2, 150);
+      if (bikeProgress >= 1 && !paused) {
+        burst(bx, by - 45, "#f43f5e", 24);
+        showStory("Um Beijo sob as Estrelas 💋", "Chegamos sob a luz dos postes, nos despedimos com um beijo apaixonado e guardamos essa noite para sempre no coração.", false, () => loadStage(4));
+      }
+    }
+    function drawFinale() {
+      const gradient = ctx.createLinearGradient(0, 0, 0, ground);
+      gradient.addColorStop(0, "#0284c7"); gradient.addColorStop(0.6, "#7dd3fc"); gradient.addColorStop(1, "#fef08a");
+      ctx.fillStyle = gradient; ctx.fillRect(0, 0, width, height);
+      const cloudX = (tick * 2) % (width + 300) - 150;
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.ellipse(cloudX, 110, 34, 10, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#be123c"; ctx.font = "bold 14px sans-serif"; ctx.textAlign = "left";
+      ctx.fillText("✈️ Viajando o Mundo Juntos ❤️", cloudX - 95, 86);
+      ctx.fillStyle = "#16a34a"; ctx.fillRect(0, ground, width, height - ground);
+      const center = width / 2;
+      ctx.fillStyle = "#d97706"; ctx.fillRect(center - 110, ground - 26, 22, 26);
+      ctx.fillStyle = "#e11d48"; ctx.fillRect(center - 84, ground - 20, 18, 20);
+      drawBella(center - 45, ground - 56, 1); drawPlayer(center - 5, ground - 54, -1, true);
+      ctx.save(); ctx.translate(center + 45, ground - 36); ctx.scale(0.65, 0.65); drawBella(0, 0, -1); ctx.restore();
+      ctx.save(); ctx.translate(center + 75, ground - 35); ctx.scale(0.62, 0.62); drawPlayer(0, 0, -1, true); ctx.restore();
+      if (Math.random() < 0.25) burst(center + (Math.random() - 0.5) * 220, ground - 60, "#f43f5e", 2);
+      ctx.fillStyle = "#0f172ac7"; ctx.fillRect(width / 2 - Math.min(290, width * 0.45), 155, Math.min(580, width * 0.9), 90);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 15px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText("Nosso Sonho: Viajando o Mundo & Nossa Família ❤️", width / 2, 190);
+      ctx.font = "14px sans-serif"; ctx.fillText("Eu te amo para sempre, minha Bella! — Ass: seu Davi", width / 2, 220);
+    }
+    function drawBossScene() {
+      const gradient = ctx.createLinearGradient(0, 0, 0, ground);
+      gradient.addColorStop(0, "#18181b"); gradient.addColorStop(1, "#4c0519");
+      ctx.fillStyle = gradient; ctx.fillRect(0, 0, width, height);
+      ctx.fillStyle = "#27272a"; ctx.fillRect(0, ground, width, height - ground);
+      if (boss && boss.hp > 0) {
+        boss.x = Math.max(20, width - 150);
+        if (!paused) {
+          boss.tick++;
+          boss.y = ground - 130 + Math.sin(boss.tick * 0.05) * 28;
+          if (boss.tick % 75 === 0) {
+            const angle = Math.atan2(player.y + 20 - boss.y - 50, player.x - boss.x);
+            shots.push({ x: boss.x, y: boss.y + 50, vx: Math.cos(angle) * 5.2, vy: Math.sin(angle) * 5.2, friendly: false, life: 140 });
+          }
+        }
+        ctx.fillStyle = "#1e1b4b"; ctx.beginPath(); ctx.arc(boss.x + 50, boss.y + 48, 48, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#ef4444"; ctx.beginPath(); ctx.arc(boss.x + 34, boss.y + 40, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(boss.x + 66, boss.y + 40, 7, 0, Math.PI * 2); ctx.fill();
+        const barWidth = Math.min(280, width * 0.72);
+        ctx.fillStyle = "#000a"; ctx.fillRect(width / 2 - barWidth / 2, 62, barWidth, 18);
+        ctx.fillStyle = "#e11d48"; ctx.fillRect(width / 2 - barWidth / 2 + 2, 64, (barWidth - 4) * (boss.hp / boss.maxHp), 14);
+        ctx.fillStyle = "#fff"; ctx.font = "bold 12px sans-serif"; ctx.textAlign = "center";
+        ctx.fillText("Nossas Brigas & Tempestades", width / 2, 75);
+      }
+    }
+    function finishBoss() {
+      burst(boss.x + 50, boss.y + 48, "#fde047", 40);
+      showStory("💌 Uma Carta Para Minha Bella", "Amor, me perdoa por todas essas brigas isso tudo é pra te mostrar que me arrependo e que te amo muito minha bella ❤️ vamos superar isso juntos e vamos ter nossa tão sonhada vida viajando o mundo e depois tendo nossos filhos lindos, você é a minha grande sorte na vida obrigado por tudo amor❤️ eu te amo muito\n\nAss: seu Davi", true, () => loadStage(6));
+    }
+    function drawWorld() {
+      let top = "#60a5fa", bottom = "#dbeafe";
+      if (stageIndex === 1) { top = "#38bdf8"; bottom = "#fef9c3"; }
+      if (stageIndex === 2) { top = "#311042"; bottom = "#f472b6"; }
+      if (stageIndex === 4) { top = "#0f172a"; bottom = "#1e3a8a"; }
+      const gradient = ctx.createLinearGradient(0, 0, 0, ground);
+      gradient.addColorStop(0, top); gradient.addColorStop(1, bottom);
+      ctx.fillStyle = gradient; ctx.fillRect(0, 0, width, height);
+      if (stageIndex === 2) {
+        const castleX = width * 0.65 - camera * 0.2;
+        ctx.fillStyle = "#1e0a3c8c";
+        ctx.fillRect(castleX, ground - 190, 140, 190);
+        ctx.fillRect(castleX - 25, ground - 230, 35, 230);
+        ctx.fillRect(castleX + 130, ground - 230, 35, 230);
+      }
+      if (stageIndex === 4) {
+        ctx.fillStyle = "#0284c7"; ctx.fillRect(0, ground - 25, width, 25);
+        for (let i = 0; i < 10; i++) {
+          const x = ((i * 180 - camera * 0.6) % (width + 180) + width + 180) % (width + 180) - 40;
+          ctx.fillStyle = i % 2 ? "#fde047" : "#fb7185";
+          ctx.beginPath(); ctx.arc(x, ground - 120 + Math.sin(tick * 0.05 + i) * 6, 4, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      ctx.fillStyle = stageIndex === 2 ? "#3f3f46" : stageIndex === 5 ? "#27272a" : "#15803d";
+      ctx.fillRect(0, ground, width, 16);
+      ctx.fillStyle = stageIndex === 2 ? "#27272a" : stageIndex === 5 ? "#18181b" : "#451a03";
+      ctx.fillRect(0, ground + 16, width, height - ground - 16);
+      if (!paused) {
+        if (player.invulnerable > 0) player.invulnerable--;
+        player.vx = keys.left ? -4.3 : keys.right ? 4.3 : 0;
+        if (keys.left) player.face = -1;
+        if (keys.right) player.face = 1;
+        if (keys.jump && player.grounded) {
+          player.vy = -12.5; player.grounded = false; keys.jump = false;
+          sound(440, 0.12, "sine", 0.06);
+        }
+        player.vy += 0.58;
+        player.x += player.vx;
+        player.y += player.vy;
+        if (player.x < 10) player.x = 10;
+        if (stageIndex === 5) player.x = Math.min(player.x, width - 50);
+        player.grounded = false;
+        if (player.y + player.h >= ground) {
+          player.y = ground - player.h; player.vy = 0; player.grounded = true;
+        }
+        for (const platform of platforms) {
+          if (player.vy >= 0 && player.x + player.w > platform.x && player.x < platform.x + platform.w &&
+              player.y + player.h >= platform.y && player.y + player.h <= platform.y + platform.h + 14) {
+            player.y = platform.y - player.h; player.vy = 0; player.grounded = true;
+          }
+        }
+        if (stageIndex !== 5) camera = Math.max(0, player.x - width * 0.35);
+      }
+      ctx.save(); ctx.translate(-camera, 0);
+      for (const platform of platforms) {
+        ctx.fillStyle = "#92400e"; ctx.fillRect(platform.x, platform.y, platform.w, platform.h);
+        ctx.fillStyle = "#22c55e"; ctx.fillRect(platform.x, platform.y, platform.w, 5);
+      }
+      for (const item of collectibles) if (!item.collected) {
+        ctx.font = "26px serif"; ctx.textAlign = "left"; ctx.fillText(item.text, item.x, item.y + 24);
+        if (!paused && Math.hypot(player.x - item.x, player.y - item.y) < 42) {
+          item.collected = true; sound(784, 0.2); burst(item.x + 12, item.y + 12, "#facc15", 15);
+          if (item.text === "🌻") { player.flower = true; }
+        }
+      }
+      for (const enemy of enemies) {
+        if (!paused) {
+          enemy.x += enemy.vx;
+          if (enemy.x < enemy.min || enemy.x > enemy.max) enemy.vx *= -1;
+        }
+        ctx.fillStyle = "#4c1d95"; ctx.beginPath(); ctx.arc(enemy.x + 18, enemy.y + 18, 18, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#f43f5e"; ctx.fillRect(enemy.x + 9, enemy.y + 12, 5, 5); ctx.fillRect(enemy.x + 22, enemy.y + 12, 5, 5);
+        if (!paused && Math.abs(player.x - enemy.x) < 30 && Math.abs(player.y - enemy.y) < 38) damage();
+      }
+      if (stageIndex !== 5) {
+        if (stageIndex === 0) {
+          ctx.fillStyle = "#1e40af"; ctx.fillRect(goal.x + 50, ground - 130, 120, 130);
+          ctx.fillStyle = "#facc15"; ctx.font = "bold 13px sans-serif"; ctx.fillText("OBJETIVO", goal.x + 76, ground - 105);
+        } else if (stageIndex === 4) {
+          ctx.fillStyle = "#78350f"; ctx.fillRect(goal.x + 45, ground - 120, 130, 120);
+          ctx.fillStyle = "#fde68a"; ctx.font = "bold 13px sans-serif"; ctx.fillText("BORELLI 🍦", goal.x + 72, ground - 95);
+        }
+        drawBella(goal.x, goal.y);
+        if (!paused && Math.abs(player.x - goal.x) < 42 && Math.abs(player.y - goal.y) < 58) {
+          burst(goal.x + 17, goal.y + 15, "#f43f5e", 24); sound(587, 0.3, "triangle");
+          if (stageIndex === 0) showStory("Em frente ao Objetivo 💋", "Estávamos esperando para ir ao trabalho quando você me pegou totalmente de surpresa e me deu o nosso primeiro beijo. Ali eu já sabia que você mudaria a minha vida!", false, () => loadStage(1));
+          else if (stageIndex === 1) showStory("A Flor Amarela 🌻", "Você ilumina qualquer dia cinza. Até nos momentos mais simples, ver o seu sorriso é a minha parte favorita do dia.", false, () => loadStage(2));
+          else if (stageIndex === 2) showStory("Reino Encantado ✨", "Nem dragões, castelos ou qualquer distância impediriam a gente de se encontrar. Nosso amor tem a sua própria magia!", false, () => loadStage(3));
+          else if (stageIndex === 4) showStory("Borelli & O Lago 🍦❤️", "Saímos do curso e fomos direto para a Borelli. Sentados ali de frente para o lago com as luzinhas, eu tive certeza de que me apaixonei duas vezes naquele dia: pelo gelato e, ainda mais, por você. ❤️", false, () => loadStage(5));
+        }
+      }
+      ctx.restore();
+      if (stageIndex === 5) drawBossScene();
+      for (let i = shots.length - 1; i >= 0; i--) {
+        const shot = shots[i];
+        if (!paused) { shot.x += shot.vx; shot.y += shot.vy; shot.life--; }
+        ctx.font = "19px serif"; ctx.textAlign = "left"; ctx.fillText(shot.friendly ? "💖" : "⚡", shot.x - 10, shot.y + 8);
+        if (shot.friendly) {
+          for (let j = enemies.length - 1; j >= 0; j--) {
+            const enemy = enemies[j];
+            if (shot.x > enemy.x && shot.x < enemy.x + enemy.w && shot.y > enemy.y && shot.y < enemy.y + enemy.h) {
+              enemy.hp--; shot.life = 0; burst(enemy.x + 18, enemy.y + 18, "#f472b6", 12);
+              if (enemy.hp <= 0) enemies.splice(j, 1);
+              break;
+            }
+          }
+          if (boss && boss.hp > 0 && shot.x > boss.x && shot.x < boss.x + boss.w && shot.y > boss.y && shot.y < boss.y + boss.h) {
+            boss.hp--; shot.life = 0; sound(523, 0.12, "triangle"); burst(shot.x, shot.y, "#fda4af", 14);
+            if (boss.hp <= 0) finishBoss();
+          }
+        } else if (!paused && Math.hypot(shot.x - (player.x + 17), shot.y - (player.y + 27)) < 24) {
+          shot.life = 0; damage();
+        }
+        if (shot.life <= 0 || shot.x < camera - 80 || shot.x > camera + width + 80) shots.splice(i, 1);
+      }
+      drawPlayer(player.x, player.y);
+    }
+    function frame() {
+      tick++;
+      if (stageIndex === 3) drawBikeScene();
+      else if (stageIndex === 6) drawFinale();
+      else drawWorld();
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const particle = particles[i];
+        particle.x += particle.vx; particle.y += particle.vy; particle.life--;
+        ctx.fillStyle = particle.color; ctx.beginPath();
+        ctx.arc(particle.x - (stageIndex === 3 || stageIndex === 6 ? 0 : camera), particle.y, particle.size, 0, Math.PI * 2); ctx.fill();
+        if (particle.life <= 0) particles.splice(i, 1);
+      }
+      requestAnimationFrame(frame);
+    }
+    document.getElementById("begin").addEventListener("click", () => {
+      startAudio();
+      document.getElementById("intro").classList.add("hidden");
+      paused = false;
+      loadStage(0);
+    });
+    frame();
+  </script>
+</body>
+</html>
